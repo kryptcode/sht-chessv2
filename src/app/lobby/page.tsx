@@ -4,9 +4,8 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { gameService } from '@/services/gameService';
 import { Game, Player } from '@/types/game';
+import { signIn } from '@/lib/firebase';
 
-// Temporary simplistic user generation for demo purposes
-// In a real app, this would come from Auth Context
 const getTempUser = (): Player => {
   let uid = localStorage.getItem('sh_uid');
   if (!uid) {
@@ -19,6 +18,8 @@ const getTempUser = (): Player => {
   };
 };
 
+
+
 export default function LobbyPage() {
   const router = useRouter();
   const [games, setGames] = useState<Game[]>([]);
@@ -26,8 +27,25 @@ export default function LobbyPage() {
   const [user, setUser] = useState<Player | null>(null);
 
   useEffect(() => {
-    setUser(getTempUser());
-    fetchGames();
+    const initAuth = async () => {
+        try {
+            const firebaseUser = await signIn();
+            const player = {
+                uid: firebaseUser.uid,
+                displayName: `Player ${firebaseUser.uid.slice(0, 4)}`
+            };
+            setUser(player);
+            fetchGames();
+        } catch (e: any) {
+            console.error("Auth failed:", e);
+            if (e.code === 'auth/admin-restricted-operation' || e.message?.includes('admin-restricted-operation')) {
+                alert("CONFIGURATION ERROR: You must enable 'Anonymous' Sign-in provider in your Firebase Console -> Authentication -> Sign-in method.");
+            } else {
+                alert(`Connection Failed: ${e.message || e}. Check Console.`);
+            }
+        }
+    };
+    initAuth();
   }, []);
 
   const fetchGames = async () => {
@@ -74,10 +92,27 @@ export default function LobbyPage() {
           <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-yellow-400 to-orange-500">
             Sh*t Chess Lobby
           </h1>
-          <div className="text-sm border border-neutral-700 rounded px-3 py-1 bg-neutral-800">
-            Playing as: <span className="font-bold text-yellow-400">{user?.displayName}</span>
+          <div className="text-right">
+             <div className="text-sm border border-neutral-700 rounded px-3 py-1 bg-neutral-800">
+               Playing as: <span className="font-bold text-yellow-400">{user?.displayName}</span>
+             </div>
+             {user?.uid && <div className="text-xs text-neutral-500 mt-1">UID: {user.uid}</div>}
           </div>
         </header>
+
+        <div className="mb-6 p-4 bg-red-900/20 border border-red-500/50 rounded text-sm text-red-200">
+            <h3 className="font-bold mb-2">DEBUG STATUS:</h3>
+            <ul className="list-disc ml-5 space-y-1">
+                <li>Auth Status: {user ? <span className="text-green-400">SIGNED IN ✅</span> : <span className="text-red-400">NOT SIGNED IN ❌</span>}</li>
+                <li>Games Loaded: {games.length}</li>
+                <li>Last Error: {loading ? "Loading..." : "None (Check Console if empty)"}</li>
+            </ul>
+            <div className="mt-2 text-xs text-neutral-400">
+                If you see "Missing or insufficient permissions" in console:
+                <br/>1. Go to Firebase Console &rarr; Firestore &rarr; Rules.
+                <br/>2. Change to: <code className="bg-black px-1">allow read, write: if true;</code> (Temporarily!)
+            </div>
+        </div>
 
         <section className="mb-8">
           <button 

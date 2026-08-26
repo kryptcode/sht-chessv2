@@ -29,6 +29,7 @@ export interface Move {
 export interface Player {
   uid: string;
   displayName: string | null;
+  ready?: boolean; 
 }
 
 export type GameStatus = 'planning' | 'active' | 'completed';
@@ -37,7 +38,7 @@ export interface Game {
   id: string;
   players: {
     p1: Player;
-    p2: Player | null; // p2 is null until joined
+    p2: Player | null; 
   };
   status: GameStatus;
   turnNumber: number;

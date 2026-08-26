@@ -8,20 +8,18 @@ import {
   where, 
   getDocs,
   doc, 
-  setDoc 
+  setDoc,
+  writeBatch
 } from 'firebase/firestore';
 import { Game, Player, Move, BoardState } from '@/types/game';
 
 const GAMES_COLLECTION = 'games';
 
-// Initial board setup (can be moved to a shared constant)
 const INITIAL_BOARD: BoardState = [
-  // P1 Units (Bottom)
   { id: 'p1_peasant1', owner: 'p1', type: 'Peasant', x: 0, y: 0, hp: 3 },
   { id: 'p1_peasant2', owner: 'p1', type: 'Peasant', x: 1, y: 0, hp: 3 },
   { id: 'p1_brute', owner: 'p1', type: 'Brute', x: 2, y: 0, hp: 6 },
   
-  // P2 Units (Top) - Mirrored logic roughly, but just placing them for now
   { id: 'p2_peasant1', owner: 'p2', type: 'Peasant', x: 0, y: 5, hp: 3 },
   { id: 'p2_peasant2', owner: 'p2', type: 'Peasant', x: 1, y: 5, hp: 3 },
   { id: 'p2_brute', owner: 'p2', type: 'Brute', x: 2, y: 5, hp: 6 },
@@ -47,7 +45,7 @@ export const gameService = {
     const gameRef = getGameRef(gameId);
     await updateDoc(gameRef, {
       'players.p2': user,
-      status: 'active' // Or keep 'planning' if you want a ready text
+      status: 'active' 
     });
   },
 
@@ -61,20 +59,46 @@ export const gameService = {
   },
 
   async submitMove(gameId: string, turnNumber: number, player: Player, moves: Move[]) {
-    // Subcollection: games/{gameId}/moves/{turnNumber}_{playerUid}
-    // Alternatively, just a 'moves' collection with a composite ID or fields.
-    // Spec asked for: /games/{gameId}/moves/{turnNumber}
-    // But both players submit for the same turn.
-    // So we need to store them separately or merge? 
-    // Spec says "Writes moves to a subcollection".
-    // I will write to a doc named `${turnNumber}_${player.uid}` to avoid conflicts.
-    
     const movesRef = doc(db, GAMES_COLLECTION, gameId, 'moves', `${turnNumber}_${player.uid}`);
     await setDoc(movesRef, {
       playerId: player.uid,
       moves,
       timestamp: Date.now()
     });
+
+  },
+
+  async setUserReady(gameId: string, role: 'p1' | 'p2', ready: boolean) {
+    const gameRef = getGameRef(gameId);
+    await updateDoc(gameRef, {
+      [`players.${role}.ready`]: ready
+    });
+  },
+
+  async fetchAllMoves(gameId: string, turnNumber: number): Promise<Move[]> {
+      const q = query(
+          collection(db, GAMES_COLLECTION, gameId, 'moves'),
+      );
+      
+      const snapshot = await getDocs(collection(db, GAMES_COLLECTION, gameId, 'moves'));
+      let moves: Move[] = [];
+      snapshot.forEach(doc => {
+          if (doc.id.startsWith(`${turnNumber}_`)) {
+              moves = [...moves, ...(doc.data().moves as Move[])];
+          }
+      });
+      return moves;
+  },
+
+  async advanceTurn(gameId: string, nextBoard: BoardState, nextTurn: number) {
+      const gameRef = getGameRef(gameId);
+      
+      await updateDoc(gameRef, {
+          boardState: nextBoard,
+          turnNumber: nextTurn,
+          'players.p1.ready': false,
+          'players.p2.ready': false,
+      });
   },
   
   async getOpenGames(): Promise<Game[]> {
